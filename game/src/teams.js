@@ -6,13 +6,13 @@ import {
   PITCH,
   PITCH_CY,
   GOAL_HALF,
+  GOAL_DEPTH,
   FORMATION,
   AI_SPEED,
   GK_SPEED,
   DRIBBLE_SPEED,
   SHOT_SPEED,
   SHOT_LIFT,
-  WALK_SPEED,
   clamp,
   dist,
 } from './config.js';
@@ -126,13 +126,14 @@ function aiCarrier(state, player, dt) {
   const pressed = pressure.distance < 62;
 
   if (player.decisionCooldown <= 0) {
-    // Shoot from range when the lane is there; pass when pressed.
-    if (goalDist < 330 && Math.abs(player.y - PITCH_CY) < 210) {
+    // Shoot from range when the lane is there, even under pressure: a
+    // carrier that only ever passes never tests the goalkeeper.
+    if (goalDist < 360 && Math.abs(player.y - PITCH_CY) < 240) {
       aiShoot(state, player);
       player.decisionCooldown = 0.6;
       return;
     }
-    if (pressed && Math.random() < 0.75) {
+    if (pressed && Math.random() < 0.5) {
       if (aiPass(state, player)) {
         player.decisionCooldown = 0.6;
         return;
@@ -140,14 +141,16 @@ function aiCarrier(state, player, dt) {
     }
     player.decisionCooldown = 0.35;
   }
-  // Dribble up the pitch, steering around the nearest defender.
+  // Dribble up the pitch, steering around the nearest defender. With space
+  // ahead the carrier bursts; under pressure the dribble is tighter.
+  const burst = pressure.distance > 100 ? 252 : DRIBBLE_SPEED;
   let tx = goalX;
   let ty = PITCH_CY + Math.sin(state.time * 0.7 + player.slot) * 90;
   if (pressure.player && pressure.distance < 110) {
     const away = player.y < pressure.player.y ? -1 : 1;
     ty = clamp(player.y + away * 130, PITCH.top + 30, PITCH.bottom - 30);
   }
-  moveToward(player, tx, ty, DRIBBLE_SPEED, dt);
+  moveToward(player, tx, ty, burst, dt);
 }
 
 function aiGoalkeeper(state, player, dt) {
@@ -156,23 +159,38 @@ function aiGoalkeeper(state, player, dt) {
   const dir = player.team === 'home' ? 1 : -1; // facing into the pitch
   if (player.dive > 0) {
     player.dive -= dt;
-    player.x += player.diveX * dt;
-    player.y += player.diveY * dt;
+    // Steer the dive at the ball as it flies, so a well-timed lunge can
+    // meet a shot instead of diving at where it was a moment ago.
+    const dx = ball.x - player.x;
+    const dy = ball.y - player.y;
+    const d = Math.hypot(dx, dy) || 1;
+    player.x += (dx / d) * 420 * dt;
+    player.y += (dy / d) * 420 * dt;
+    player.x = clamp(player.x, PITCH.left - GOAL_DEPTH, PITCH.right + GOAL_DEPTH);
+    player.y = clamp(player.y, PITCH.top, PITCH.bottom);
     return;
   }
+  // A keeper reads the ball a beat late: the tracked height refreshes only
+  // every 0.3 s, so a placed shot into the corner can still beat him.
+  // Without the lag he was perfect and no placed shot ever scored.
+  player.decisionCooldown -= dt;
+  if (player.decisionCooldown <= 0) {
+    player.gkTargetY = clamp(ball.y, PITCH_CY - GOAL_HALF - 6, PITCH_CY + GOAL_HALF + 6);
+    player.decisionCooldown = 0.3;
+  }
   const targetX = ownGoalX + dir * 22;
-  const targetY = clamp(ball.y, PITCH_CY - GOAL_HALF - 6, PITCH_CY + GOAL_HALF + 6);
+  const targetY = player.gkTargetY ?? PITCH_CY;
   // Dive at a fast ball heading for the goal from close range.
   const ballSpeed = Math.hypot(ball.vx, ball.vy);
-  const headingHere = (ball.vx * dir > 0) || (ball.owner && ball.owner.team !== player.team);
-  const ballClose = dist(ball.x, ball.y, player.x, player.y) < 190;
+  const headingHere = (ball.vx * dir < 0) || (ball.owner && ball.owner.team !== player.team);
+  const ballClose = dist(ball.x, ball.y, player.x, player.y) < 130;
   if (ballClose && ballSpeed > 260 && headingHere && !ball.owner) {
     player.dive = 0.42;
     const dx = ball.x - player.x;
     const dy = ball.y - player.y;
     const d = Math.hypot(dx, dy) || 1;
-    player.diveX = (dx / d) * 430;
-    player.diveY = (dy / d) * 430;
+    player.diveX = (dx / d) * 420;
+    player.diveY = (dy / d) * 420;
     return;
   }
   moveToward(player, targetX, targetY, GK_SPEED, dt);
@@ -212,7 +230,7 @@ function aiOutfield(state, player, dt, hasBallTeam) {
   const mates = teamOf(state, player.team).map((p) => ({ p, d: dist(p.x, p.y, ballCarrier.x, ballCarrier.y) }));
   mates.sort((a, b) => a.d - b.d);
   if (mates[0].p === player) {
-    moveToward(player, ballCarrier.x, ballCarrier.y, AI_SPEED + 12, dt);
+    moveToward(player, ballCarrier.x, ballCarrier.y, AI_SPEED, dt);
   } else if (mates[1].p === player) {
     const goalX = player.team === 'home' ? PITCH.left : PITCH.right;
     moveToward(player, (ballCarrier.x + goalX) / 2, (ballCarrier.y + PITCH_CY) / 2, AI_SPEED, dt);
@@ -256,5 +274,4 @@ export function updateAI(state, dt, humanSlot) {
     player.x = clamp(player.x, PITCH.left - GOAL_DEPTH, PITCH.right + GOAL_DEPTH);
     player.y = clamp(player.y, PITCH.top, PITCH.bottom);
   }
-  void WALK_SPEED; // human speed lives in update.js; kept here to avoid drift
 }

@@ -310,16 +310,12 @@ function drawScoreboard(ctx, state, muted) {
   ctx.fillStyle = '#adb5bd';
   ctx.fillText('STAMINA', 770, 22);
   ctx.fillStyle = '#343a40';
-  ctx.fillRect(770, 30, 130, 10);
+  ctx.fillRect(770, 30, 150, 10);
   ctx.fillStyle = stamina > 25 ? '#69db7c' : '#ff6b6b';
-  ctx.fillRect(770, 30, 130 * clamp(stamina / 100, 0, 1), 10);
+  ctx.fillRect(770, 30, 150 * clamp(stamina / 100, 0, 1), 10);
   ctx.fillStyle = '#adb5bd';
   ctx.font = '12px system-ui, sans-serif';
   ctx.fillText(muted ? 'M: SOUND OFF' : 'M: SOUND ON', 770, 55);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#adb5bd';
-  ctx.font = '12px system-ui, sans-serif';
-  ctx.fillText('SUNSET CUP', 968, 37);
 }
 
 function drawHintBar(ctx) {
@@ -389,7 +385,7 @@ export function drawGame(ctx, state, input, muted) {
 
   if (state.phase === 'title') {
     overlay(ctx, 'SUNSET STRIKERS', [
-      'Ember Foxes vs Azure Herons — a 2-minute cup tie under the lights.',
+      'Ember Foxes vs Azure Herons — a 2-minute cup tie.',
       'Dribble, pass, shoot. First whistle to full time, no throw-ins:',
       'the boards keep the ball in play so every second counts.',
       '',

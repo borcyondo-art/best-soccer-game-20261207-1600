@@ -62,7 +62,7 @@ export function createState() {
   }
   const state = {
     players,
-    ball: { x: (PITCH.left + PITCH.right) / 2, y: (PITCH.top + PITCH.bottom) / 2, z: 0, vx: 0, vy: 0, vz: 0, owner: null, roll: 0, trail: [] },
+    ball: { x: (PITCH.left + PITCH.right) / 2, y: (PITCH.top + PITCH.bottom) / 2, z: 0, vx: 0, vy: 0, vz: 0, owner: null, roll: 0, trail: [], safeUntil: 0 },
     score: { home: 0, away: 0 },
     clock: MATCH_SECONDS,
     phase: 'title', // title | play | goal | fulltime | paused
@@ -101,10 +101,16 @@ export function resetKickoff(state, possessingTeam) {
     p.tackleCooldown = 0;
     p.dive = 0;
     // The possessing team's forward starts on the ball; the other team's
-    // forward stands a respectful step back from the centre spot.
+    // forward waits in its own half, outside the centre circle.
     if (p.slot === 4) {
-      p.x = cx + (p.team === possessingTeam ? -14 : 30) * (p.team === 'home' ? 1 : -1);
-      p.y = cy + (p.team === possessingTeam ? 0 : 26);
+      const attackDir = p.team === 'home' ? 1 : -1;
+      if (p.team === possessingTeam) {
+        p.x = cx - attackDir * 16;
+        p.y = cy;
+      } else {
+        p.x = cx - attackDir * 150;
+        p.y = cy + 26;
+      }
     }
   }
   const carrier = state.players.find((p) => p.team === possessingTeam && p.slot === 4);
@@ -116,6 +122,7 @@ export function resetKickoff(state, possessingTeam) {
   state.ball.vy = 0;
   state.ball.vz = 0;
   state.ball.trail = [];
+  state.ball.safeUntil = state.time + 1.2; // kickoff grace: the possessing team gets a moment to play out
   state.passTarget = null;
   state.controlledSlot = 4;
 }

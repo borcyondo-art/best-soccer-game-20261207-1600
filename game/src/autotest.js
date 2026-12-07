@@ -46,7 +46,7 @@ export function runAutoTest() {
     state.aiBoth = true;
     state.phase = 'play';
     const dt = 1 / 60;
-    const maxSteps = Math.ceil(MATCH_SECONDS * 60) + 120;
+    const maxSteps = Math.ceil(MATCH_SECONDS * 60) + 60 * 60; // goal celebrations do not tick the clock
     for (let i = 0; i < maxSteps; i++) {
       updateGame(state, input, queues, dt);
       report.fullMatchSteps += 1;
@@ -72,34 +72,48 @@ export function runAutoTest() {
     report.fullMatchClock = state.clock;
     report.fullMatchStats = { ...state.stats };
 
-    // Scenario 2: a scripted shot. A Fox forward carries the ball 170px
-    // from the Herons' goal and shoots every frame until the net ripples.
+    // Scenario 2: scripted shots on goal. A Fox forward carries the ball
+    // near the Herons' goal and shoots for the far corner; the keeper
+    // rightly saves a shot straight at him, so aim wide and allow a
+    // second attempt from the other corner.
     const s2 = createState();
     s2.aiBoth = false;
     s2.phase = 'play';
-    resetKickoff(s2, 'home');
-    const shooter = s2.players.find((p) => p.team === 'home' && p.slot === 4);
-    shooter.x = PITCH.right - 170;
-    shooter.y = PITCH_CY;
-    shooter.facingX = 1;
-    shooter.facingY = 0;
-    s2.ball.owner = shooter;
     let scored = false;
-    for (let i = 0; i < 300; i++) {
-      const q = { ...noQueues(), shoot: s2.ball.owner === shooter };
-      // Aim the scripted shot straight at the goal mouth.
-      input.mouseX = PITCH.right;
-      input.mouseY = PITCH_CY;
-      const before = s2.score.home;
-      updateGame(s2, input, q, dt);
-      report.scriptedGoalSteps += 1;
-      if (s2.score.home > before) {
-        scored = true;
-        break;
+    let totalSteps = 0;
+    const corners = [-58, 58];
+    for (let attempt = 0; attempt < corners.length && !scored; attempt++) {
+      resetKickoff(s2, 'home');
+      s2.phase = 'play';
+      s2.clock = MATCH_SECONDS;
+      const shooter = s2.players.find((p) => p.team === 'home' && p.slot === 4);
+      shooter.x = PITCH.right - 170;
+      shooter.y = PITCH_CY - corners[attempt];
+      shooter.facingX = 1;
+      shooter.facingY = 0;
+      s2.ball.owner = shooter;
+      // One settle step so the ball snaps to the carrier's feet before the
+      // shot: teleporting the carrier leaves the ball at its old spot
+      // until the carry branch runs, and a shot from the stale spot
+      // would fly from the wrong place.
+      updateGame(s2, input, noQueues(), dt);
+      for (let i = 0; i < 150; i++) {
+        const q = { ...noQueues(), shoot: s2.ball.owner === shooter };
+        // Aim the scripted shot at the far corner, away from the keeper.
+        input.mouseX = PITCH.right;
+        input.mouseY = PITCH_CY + corners[attempt];
+        const before = s2.score.home;
+        updateGame(s2, input, q, dt);
+        totalSteps += 1;
+        if (s2.score.home > before) {
+          scored = true;
+          break;
+        }
+        if (s2.phase !== 'play') break;
       }
-      if (s2.phase !== 'play') break;
     }
     report.scriptedGoalScored = scored;
+    report.scriptedGoalSteps = totalSteps;
   } catch (err) {
     report.errors.push(String(err && err.message ? err.message : err));
   }

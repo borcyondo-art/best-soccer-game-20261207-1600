@@ -28,8 +28,8 @@ export function stepBall(state, dt) {
   if (ball.owner) {
     const carrier = ball.owner;
     const pos = carryPosition(carrier);
-    ball.x = pos.x;
-    ball.y = pos.y;
+    ball.x = clamp(pos.x, PITCH.left - GOAL_DEPTH, PITCH.right + GOAL_DEPTH);
+    ball.y = clamp(pos.y, PITCH.top, PITCH.bottom);
     ball.z = 0;
     ball.vx = 0;
     ball.vy = 0;

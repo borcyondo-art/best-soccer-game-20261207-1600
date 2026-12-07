@@ -5,6 +5,8 @@
 import {
   PITCH,
   PITCH_CY,
+  GOAL_HALF,
+  GOAL_DEPTH,
   CONTROL_RADIUS,
   TACKLE_RADIUS,
   TACKLE_COOLDOWN,
@@ -113,9 +115,32 @@ function humanShoot(state, player, aimX, aimY) {
   state.events.push({ type: 'kick', power: 1 });
 }
 
+function tryGoalkeeperBlocks(state) {
+  // A fast shot cannot be trapped, but a goalkeeper in its path parries it
+  // back into play instead of watching it fly past.
+  const ball = state.ball;
+  if (ball.owner) return;
+  if (state.time - (ball.lastBlockAt || 0) < 1.2) return;
+  if (Math.hypot(ball.vx, ball.vy) < 200) return;
+  for (const p of state.players) {
+    if (p.role !== 'GK') continue;
+    if (dist(p.x, p.y, ball.x, ball.y) > 24) continue;
+    const outward = p.team === 'home' ? 1 : -1; // back into the pitch
+    ball.vx = outward * Math.abs(ball.vx) * 0.5;
+    ball.vy = (ball.y - PITCH_CY) * 2.2;
+    ball.vz = 150;
+    ball.lastBlockAt = state.time;
+    state.events.push({ type: 'bounce' });
+    return;
+  }
+}
+
 function tryTackles(state) {
   const ball = state.ball;
   if (!ball.owner) return;
+  // Brief immunity after a player gains the ball: without it two defenders
+  // steal it back and forth every frame and nobody can dribble.
+  if (state.time < (ball.safeUntil || 0)) return;
   const carrier = ball.owner;
   for (const p of state.players) {
     if (p.team === carrier.team || p.tackleCooldown > 0) continue;
@@ -123,6 +148,7 @@ function tryTackles(state) {
       ball.owner = p;
       ball.x = carrier.x;
       ball.y = carrier.y;
+      ball.safeUntil = state.time + 0.6;
       p.tackleCooldown = TACKLE_COOLDOWN;
       p.facingX = carrier.x > p.x ? 1 : -1;
       state.stats.tackles += 1;
@@ -148,6 +174,7 @@ function tryPickups(state) {
   }
   if (best) {
     ball.owner = best;
+    ball.safeUntil = state.time + 0.35;
     if (state.passTarget === best) state.passTarget = null;
     // A clean trap kills the ball's pace.
     ball.vx = 0;
@@ -247,6 +274,7 @@ export function updateGame(state, input, queues, dt) {
     onGoal(state, scorer);
     return;
   }
+  tryGoalkeeperBlocks(state);
   tryTackles(state);
   tryPickups(state);
 
@@ -258,5 +286,9 @@ export function updateGame(state, input, queues, dt) {
 
   for (const p of state.players) {
     if (p.tackleCooldown > 0) p.tackleCooldown -= dt;
+    // Safety net: no player ever leaves the pitch and goal frames, whatever
+    // the AI or a dive did this frame.
+    p.x = clamp(p.x, PITCH.left - GOAL_DEPTH, PITCH.right + GOAL_DEPTH);
+    p.y = clamp(p.y, PITCH.top, PITCH.bottom);
   }
 }
